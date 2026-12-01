@@ -1,0 +1,618 @@
+---
+date: "2026-04-22"
+output:
+  pdf_document: 
+    latex_engine: xelatex
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 7,
+  fig.height = 4.5,
+  fig.align = "center"
+)
+
+# Lista de paquetes requeridos
+paquetes <- c(
+  "psych",              # Descriptivos, AFE y ACP
+  "dplyr",              # Manipulación de datos
+  "heplots",            # Prueba de Box y diagnósticos de MANOVA
+  "car",                # Regresión Multivariada (MMLR) y VIF
+  "MASS",               # Análisis Discriminante (LDA/QDA)
+  "cluster",            # Algoritmos de Clustering
+  "factoextra",         # Visualización de Clusters y PCA
+  "ordinal",            # Regresión Logística Ordinal
+  "ggplot2",            # Gráficos avanzados
+  "PerformanceAnalytics"# Matrices de correlación visuales
+)
+
+# Función para verificar e instalar los paquetes faltantes
+instalar_si_falta <- function(p) {
+  if (!require(p, character.only = TRUE)) {
+    install.packages(p, dependencies = TRUE)
+    library(p, character.only = TRUE)
+  }
+}
+
+# Ejecución de la carga/instalación
+invisible(sapply(paquetes, instalar_si_falta))
+
+# Configuración de semilla para reproductibilidad
+set.seed(123)
+
+# Carga de la base de datos
+datos <- read.csv("Badygpaper.csv", sep = ";")
+
+```
+
+
+\begin{center}
+\thispagestyle{empty}
+\vspace*{2cm}
+\text{\huge Pontificia Universidad Católica de Chile}
+\end{center}
+\vspace*{1.5cm}
+\begin{center}
+\textbf{{\huge Análisis Multivariado\\}}
+\vspace*{2cm}
+\textbf{{\huge Trabajo Final\\}}
+\vspace*{2cm}
+\textbf{{\huge Batería de Aptitudes Diferenciales Badyg-S\\}}
+\vspace*{4cm}
+\textbf{{\Large Maximiliano León\\}}
+\textbf{{maleon3@uc.cl\\}}
+\end{center}
+\setcounter{page}{0}
+\newpage
+
+
+
+
+# 1. Introducción
+
+La inteligencia no es una habilidad aislada, sino un conjunto de aptitudes interconectadas. Para estudiar esta complejidad, el **Análisis Multivariado** es la herramienta ideal, ya que permite considerar simultáneamente varias características para construir modelos **más fieles a la realidad**. 
+
+Este informe evalúa la batería psicométrica **BADYG-S** en una muestra de **492 estudiantes**. El objetivo es entender cómo se organizan las capacidades cognitivas y qué tan bien el test clasifica a los alumnos. El instrumento mide nueve subtests básicos ($X_1$ a $X_9$) y crea dos variables principales que son **sumas (combinaciones lineales)** de los anteriores: **RAZONA** ($X_1+X_2+X_3$) e **INTELI** ($X_1$ a $X_6$).
+
+El trabajo se enfoca en tres puntos clave:
+
+1.  **Exploración y Equidad:** Se analiza si los datos siguen una distribución normal y si existen diferencias de rendimiento según el sexo de los estudiantes mediante un modelo **MANOVA**.
+2.  **Estructura Latente:** Se aplican técnicas de **Análisis Factorial (AFE)** y **Análisis de Componentes Principales (ACP)** para identificar los factores ocultos que explican la varianza total de los datos.
+3.  **Predicción y Clasificación:** Se utiliza **Regresión Lineal Múltiple Multivariada (MMLR)** para ver cómo los subtests de memoria y atención ($X_7, X_8, X_9$) predicen la inteligencia general. Finalmente, se usan métodos de **Clustering** y **Análisis Discriminante** para agrupar y clasificar a los estudiantes en niveles de aptitud.
+
+
+---
+
+# 2. Descripción de los Datos y Preprocesamiento
+
+
+Antes de aplicar modelos complejos, es necesario diagnosticar la calidad y la estructura de la base de datos (`Badygpaper.csv`). Esta etapa asegura que los resultados posteriores sean confiables y metodológicamente consistentes.
+
+
+```{r diagnostico y preprocesamiento}
+
+# Lista de paquetes requeridos
+paquetes <- c(
+  "psych",              # Descriptivos, AFE y ACP
+  "dplyr",              # Manipulación de datos
+  "heplots",            # Prueba de Box y diagnósticos de MANOVA
+  "car",                # Regresión Multivariada (MMLR) y VIF
+  "MASS",               # Análisis Discriminante (LDA/QDA)
+  "cluster",            # Algoritmos de Clustering
+  "factoextra",         # Visualización de Clusters y PCA
+  "ordinal",            # Regresión Logística Ordinal
+  "ggplot2",            # Gráficos avanzados
+  "PerformanceAnalytics"# Matrices de correlación visuales
+)
+
+# 1. Verificación de dimensiones
+dim(datos)
+
+# 2. Comprobación de valores perdidos
+sum(is.na(datos))
+
+# 3. Verificación de combinaciones lineales
+# Se comprueba si la suma manual coincide con la columna del test
+check_razona <- all(datos$RAZONA == (datos$X1 + datos$X2 + datos$X3))
+check_inteli <- all(datos$INTELI == (datos$X1 + datos$X2 + datos$X3 + datos$X4 + datos$X5 + datos$X6))
+print(paste("¿RAZONA es combinación lineal exacta?:", check_razona))
+print(paste("¿INTELI es combinación lineal exacta?:", check_inteli))
+
+```
+Los aspectos principales de los datos son:
+
+*   **Tamaño de la Muestra:** Se cuenta con un registro de **492 estudiantes**.
+*   **Variables Evaluadas:** El instrumento incluye nueve subtests cuantitativos ($X_1$ a $X_9$). Adicionalmente, se analizaron dos variables sintéticas: **RAZONA** (suma de $X_1, X_2, X_3$) e **INTELI** (suma de $X_1$ a $X_6$).
+*   **Integridad de los Datos:** Se realizó una limpieza inicial para confirmar la **ausencia de valores perdidos** ($NA = 0$) y verificar que las puntuaciones se encontraran dentro de los rangos lógicos del test, donde no fueron encontrados valores faltantes.
+*   **Dependencia Lineal:** Se identificó que RAZONA e INTELI son **combinaciones lineales exactas** de sus componentes. Esta observación es crucial, ya que implica una redundancia aritmética que impide incluirlas junto con sus subtests en un mismo análisis para evitar matrices singulares.
+
+Este diagnóstico inicial nos permite proceder con seguridad al análisis de normalidad y a las pruebas de hipótesis multivariadas.
+
+
+---
+
+# 3. Análisis de Resultados
+
+## Pregunta 1: Características Descriptivas y Análisis de Normalidad
+
+En esta etapa se exploraron las propiedades de las nueve subescalas ($X_1$ a $X_9$) y las variables sintéticas (**RAZONA** e **INTELI**). El análisis se dividió en dos niveles:
+
+1.  **Estadísticos Descriptivos:** Se calcularon medidas de tendencia central y dispersión para caracterizar el rendimiento de la muestra.
+2.  **Evaluación de Normalidad:** 
+    *   **Univariada:** Se aplicó el test de Shapiro-Wilk a cada subtest. 
+    *   **Multivariada:** Se utilizó la **distancia de Mahalanobis** ($d_i^2$) para evaluar la bondad de ajuste del modelo normal en el espacio multivariado. Se complementó con la transformación de **Wilson-Hilferty** para generar un gráfico Q-Q robusto frente a los cuantiles de una normal estándar.
+
+
+```{r pregunta_1, echo=TRUE, fig.height=4, fig.width=4}
+
+# 1. Estadísticos descriptivos generales
+resumen <- describe(datos[, 4:14]) # Columnas de X1 a INTELI
+print(resumen[, c("mean", "sd", "skew", "kurtosis")])
+
+# 2. Test de Normalidad Univariada (Shapiro-Wilk)
+shapiro_results <- sapply(datos[, 4:14], function(x) shapiro.test(x)$p.value)
+print(round(shapiro_results, 4))
+
+# 3. Análisis de Normalidad Multivariada
+X <- as.matrix(datos[, 4:12]) # Solo subtests X1-X9
+n <- nrow(X)
+p <- ncol(X)
+S <- cov(X)
+x_bar <- colMeans(X)
+
+# Cálculo de Distancia de Mahalanobis
+d2 <- mahalanobis(X, x_bar, S)
+
+# Transformación de Wilson-Hilferty
+z <- ((d2/p)^(1/3) - (1 - 2/(9*p))) / sqrt(2/(9*p))
+
+# Gráfico Q-Q Plot Multivariado
+qqnorm(z, main = "Q-Q Plot Multivariado (Wilson-Hilferty)", pch = 16, col = "royalblue", xlab = "Cuantiles Teóricos", ylab = "Cuantiles Muestrales")
+abline(0, 1, col = "red", lwd = 2)
+
+```
+
+### Interpretación de Resultados:
+
+Los estadísticos descriptivos reflejan una variabilidad acorde al diseño del BADYG-S. Si bien las pruebas de Shapiro-Wilk acusan desviaciones de la normalidad univariada en ciertas subescalas, el diagnóstico conjunto basado en las distancias de Mahalanobis adquiere mayor relevancia metodológica, dado que técnicas como el MANOVA o el Análisis Discriminante requieren normalidad multivariada y no únicamente marginal. 
+
+En este sentido, la inspección visual del gráfico Q-Q multivariado bajo la aproximación de Wilson-Hilferty evidencia un ajuste central muy satisfactorio respecto a la distribución teórica. El ligero despegue observado en el extremo superior de la cola acusa la presencia de un grupo reducido de observaciones con rendimientos altos, pero cuyo impacto es asintóticamente absorbido por el tamaño muestral ($n=492$), validando el uso de técnicas paramétricas posteriores.
+
+
+---
+
+## Pregunta 2: Diferencias en Habilidades según Sexo 
+
+Para evaluar si el sexo de los estudiantes introduce variaciones en el rendimiento, se realizaron dos análisis multivariados de varianza (MANOVA) independientes. Esta separación es necesaria porque **RAZONA** e **INTELI** son sumas de los subtests $X_1$ a $X_6$; incluirlos todos en un mismo modelo generaría una matriz de covarianzas singular (no invertible), invalidando los resultados.
+
+1.  **Bloque A:** Habilidades cognitivas de base ($X_1$ a $X_9$).
+2.  **Bloque B:** Variables macro (**RAZONA** e **INTELI**).
+
+Metodológicamente, se evaluó primero la homogeneidad de las matrices de covarianza mediante la **Prueba de Box**. Ante el rechazo de la igualdad de varianzas, se optó por la **Traza de Pillai**, dado que es el estadístico más robusto frente a la violación de este supuesto.
+
+
+```{r pregunta_2, echo=TRUE}
+
+# 1. Definición de variables dependientes
+bloque_base <- as.matrix(datos[, 4:12])  # X1-X9
+bloque_macro <- as.matrix(datos[, 13:14]) # RAZONA e INTELI
+sexo <- as.factor(datos$SEXO)
+
+# 2. Evaluación de Homogeneidad de Covarianzas (Prueba de Box)
+box_base <- boxM(bloque_base, sexo)
+print(box_base$p.value) # Si p < 0.05, se rechaza igualdad
+
+# 3. Ejecución del MANOVA (Usando Traza de Pillai por robustez)
+manova_base <- manova(bloque_base ~ sexo)
+summary(manova_base, test = "Pillai")
+
+manova_macro <- manova(bloque_macro ~ sexo)
+summary(manova_macro, test = "Pillai")
+
+# 4. Análisis univariados de seguimiento (con ajuste de Bonferroni)
+# Se inspecciona qué variables específicas marcan la diferencia
+summary.aov(manova_base)
+```
+
+### Interpretación de Resultados:
+
+La **Traza de Pillai** nos confirma que el sexo de los estudiantes condiciona de forma simultánea el vector de habilidades cognitivas de base ($\text{Pillai} = 0.239$, $p < 2.2 \times 10^{-16}$), comportamiento que se replica sobre las dimensiones macro agregadas ($\text{Pillai} = 0.084$, $p = 4.25 \times 10^{-10}$). Dado este hallazgo global, el análisis univariado de seguimiento (`summary.aov`) permite inspeccionar la localización exacta de las brechas.
+
+Al evaluar los subtests bajo el **umbral crítico corregido por Bonferroni ($\alpha = 0.0055$)**, se aprecian diferencias significativas en siete de las nueve aptitudes ($X_1, X_2, X_3, X_4, X_5, X_6$ y $X_7$).
+
+Es relevante notar cómo el ajuste de Bonferroni modifica la inferencia en el subtest $X_9$. Bajo el umbral nominal tradicional ($\alpha = 0.05$), este presentaría diferencias significativas ($p = 0.0114$); sin embargo, el criterio corregido descarta dicho efecto, asimilándolo a **ruido muestral**. Este comportamiento generalizado del vector de medias confirma un **sesgo sistemático** en el desempeño según sexo, repercutiendo de forma directa en las dimensiones macro `RAZONA` e `INTELI`.
+
+
+
+
+
+---
+
+## Pregunta 3: Estructura Latente de la Batería 
+
+Siendo coherente con el modelo psicométrico CHC y la interrelación teórica de las aptitudes cognitivas, se ejecutó un **Análisis Factorial Exploratorio (AFE)** con **rotación oblicua Promax**. Este procedimiento evalúa si las subescalas convergen en un factor general único o en una estructura multifactorial. La significancia de las variables se determinó bajo el criterio de cargas factoriales superiores a $0.30$ ($\Lambda > 0.3$), mientras que la validez del ajuste global del modelo se evaluó mediante el índice de Tucker-Lewis (**TLI**) y el error cuadrático medio de aproximación (**RMSEA**).
+
+```{r pregunta_3, echo=TRUE}
+
+# 1. Definición de subconjuntos de variables
+razonamiento <- datos[, 4:6]   # X1, X2, X3
+inteligencia <- datos[, 4:9]   # X1 a X6
+
+# 2. AFE para Inteligencia (Comparación de 1 vs 2 factores)
+# Se usa fm="ml" (Máxima Verosimilitud)
+af_1f <- fa(inteligencia, nfactors = 1, rotate = "promax", fm = "ml")
+af_2f <- fa(inteligencia, nfactors = 2, rotate = "promax", fm = "ml")
+
+# 3. Visualización de Cargas del modelo de 2 factores
+print(af_2f$loadings, cutoff = 0.3)
+
+# 4. Comparación de Índices de Ajuste
+ajuste <- data.frame(
+  Modelo = c("1 Factor", "2 Factores"),
+  RMSEA = c(af_1f$RMSEA[1], af_2f$RMSEA[1]),
+  TLI = c(af_1f$TLI, af_2f$TLI)
+)
+print(ajuste)
+
+```
+
+### Interpretación de Resultados:
+
+La evaluación de la estructura latente evidenció la superioridad empírica del modelo bidimensional por sobre la solución unifactorial. Al comparar los indicadores de bondad de ajuste, el modelo de dos factores incrementó sustantivamente el índice de Tucker-Lewis, pasando de un ajuste que ya era aceptable ($\text{TLI} = 0.8798$) a un ajuste óptimo ($\text{TLI} = 0.9221$). Si bien el error cuadrático medio de aproximación se mantuvo elevado ($\text{RMSEA} = 0.134$), este comportamiento responde a la severa penalización matemática que sufre dicho estadístico en modelos con bajos grados de libertad ($gl = 4$), justificando la adopción del modelo bidimensional por su consistencia conceptual y la ganancia neta en el ajuste comparativo.
+
+La matriz de cargas factoriales ($\Lambda > 0.30$) evidenció una separación bidimensional clara. El Factor 1 agrupó a los subtests $X_1$ ($0.58$), $X_2$ ($0.74$) y $X_3$ ($0.45$), asociados a razonamiento lógico, mientras que el Factor 2 concentró las variables $X_4$ ($0.55$), $X_5$ ($0.88$) y $X_6$ ($0.53$), vinculadas a memoria y conocimiento verbal. Finalmente, la correlación entre ambos factores ($\phi = 0.62$) justifica el uso de rotación oblicua y confirma que ambas dimensiones comparten varianza asociada al constructo general.
+
+
+---
+
+## Pregunta 4: Análisis de Correlación Canónica (RAZONA e INTELI)
+
+
+Para evaluar la asociación multivariada entre el bloque de razonamiento ($X_1, X_2, X_3$) y el bloque complementario de aptitudes ($X_4, X_5, X_6$), se aplicó un **Análisis de Correlación Canónica (ACC)**. La retención de las funciones canónicas se determinó mediante la prueba secuencial de Bartlett ($\chi^2$), contrastando la hipótesis nula de independencia entre ambos vectores de variables.
+
+```{r pregunta_4, echo=TRUE}
+
+# 1. Definición de los dos conjuntos de variables
+set_razonamiento <- as.matrix(datos[, 4:6])   # X1, X2, X3
+set_inteligencia <- as.matrix(datos[, 7:9])   # X4, X5, X6
+
+# 2. Ejecución de la Correlación Canónica
+res_acc <- cancor(set_razonamiento, set_inteligencia)
+
+# 3. Coeficientes de Correlación Canónica (R_c)
+print("Correlaciones Canónicas:")
+print(res_acc$cor)
+
+# 4. Evaluación Secuencial de Significancia (Test de Bartlett)
+n <- nrow(datos)
+p <- ncol(set_razonamiento)
+q <- ncol(set_inteligencia)
+dimensiones <- length(res_acc$cor)
+
+cat("Resultados del Test Secuencial de Bartlett:\n")
+for(s in 0:(dimensiones - 1)) {
+  raices_remanentes <- res_acc$cor[(s + 1):dimensiones]
+
+  # Estadístico TRB para el subconjunto de raíces
+  trb_seq <- -(n - (p + q + 3) / 2) * sum(log(1 - raices_remanentes^2))
+  df_seq <- (p - s) * (q - s)
+  p_val_seq <- 1 - pchisq(trb_seq, df_seq)
+  
+  cat(paste0("Dimensión s = ", s, " -> TRB: ", round(trb_seq, 2),
+             " | gl: ", df_seq, " | p-valor: ", format.pval(p_val_seq, digits = 5), "\n"))
+}
+
+```
+
+### Interpretación de Resultados:
+
+El Test Secuencial de Bartlett ($\chi^2$) corroboró el rechazo de la hipótesis nula de independencia multivariada en sus tres etapas secuenciales ($s = 0, 1 \text{ y } 2$; $p < 0.001$), justificando empíricamente la retención de las tres funciones canónicas estimadas. 
+
+La primera dimensión canónica evidenció una asociación lineal fuerte entre ambos vectores de aptitudes ($R_{c1} = 0.781$), capturando la mayor proporción de la covarianza compartida. La segunda y tercera raíz canónica revelaron dimensiones secundarias de asociación ortogonal estadísticamente significativas, aunque de magnitud moderada y baja ($R_{c2} = 0.288$; $R_{c3} = 0.188$), confirmando que la interdependencia cognitiva entre el bloque de razonamiento y el bloque complementario es de naturaleza multidimensional.
+
+---
+
+## Pregunta 5: Predicción de Variables Macro mediante Escalas Secundarias (MMLR)
+
+Para determinar la capacidad explicativa de los subtests complementarios ($X_7, X_8, X_9$) sobre el rendimiento agregado del test, se ajustó un modelo de **Regresión Lineal Múltiple Multivariada (MMLR)** sobre el vector de respuestas $\mathbf{Y} = [\text{RAZONA, INTELI}]^T$. La significancia del efecto conjunto de los predictores se evaluó mediante el estadístico multivariado **Traza de Pillai**, mientras que la validez distribucional de las estimaciones se corroboró inspeccionando la normalidad multivariada de los residuos vía **distancias de Mahalanobis** bajo la **aproximación de Wilson-Hilferty**.
+
+```{r pregunta_5, echo=TRUE}
+
+# 1. Ajuste del Modelo de Regresión Multivariada (MMLR)
+# Se modelan RAZONA e INTELI simultáneamente
+modelo_mrm <- lm(cbind(RAZONA, INTELI) ~ X7 + X8 + X9, data = datos)
+
+# 2. Test Multivariado Global (Traza de Pillai)
+# Evalúa si el bloque X7-X9 tiene efecto sobre el vector de respuestas
+anova_mrm <- Anova(modelo_mrm, test = "Pillai")
+print(anova_mrm)
+
+# 3. Diagnóstico de Residuos: Normalidad Multivariada
+residuos <- residuals(modelo_mrm)
+S_res <- cov(residuos)
+p_respuestas <- ncol(residuos)
+
+# Cálculo de Distancias de Mahalanobis sobre residuos
+d2_res <- mahalanobis(residuos, colMeans(residuos), S_res)
+
+# Transformación de Wilson-Hilferty para el QQ-Plot
+z_res <- ((d2_res/p_respuestas)^(1/3) - (1 - 2/(9*p_respuestas))) / sqrt(2/(9*p_respuestas))
+
+# Gráfico de Probabilidad Normal de Residuos
+qqnorm(z_res, main = "Diagnóstico MMLR: QQ-Plot Multivariado de Residuos", pch = 16, col = "darkgreen", xlab = "Cuantiles Teóricos", ylab = "Cuantiles Muestrales")
+abline(0, 1, col = "red", lwd = 2)
+
+# 4. Estadísticos Univariados (R-cuadrado ajustado)
+summary(modelo_mrm)
+
+```
+
+### Interpretación de Resultados:
+
+El modelo global evidenció una capacidad predictiva estadísticamente significativa ($F_{(3, 488)} = 130.1$; $p < 2.2 \times 10^{-16}$), capturando un $44.1\%$ de la varianza en las respuestas macro ($R^2_{\text{ajustado}} = 0.441$). A nivel individual, las tres aptitudes complementarias demostraron ser predictores positivos y significativos ($p < 0.001$), destacando el subtest $X_7$ por exhibir el mayor impacto lineal ($\beta = 1.597$), seguido de $X_9$ ($\beta = 0.986$) y $X_8$ ($\beta = 0.782$).
+
+El diagnóstico gráfico de Mahalanobis sobre los residuos reflejó un alineamiento satisfactorio a la distribución teórica central. El despegue observado en la cola superior responde a un número marginal de observaciones extremas, cuyo efecto es asintóticamente neutralizado por los grados de libertad del error ($gl = 488$), corroborando la consistencia paramétrica de los estimadores y descartando sesgos sistemáticos de especificación.
+
+
+---
+
+## Pregunta 6: Reducción de Dimensionalidad Ortogonal (ACP)
+
+Con el objetivo de reducir la dimensionalidad de la batería completa ($X_1$ a $X_9$), se ejecutó un **Análisis de Componentes Principales (ACP)** utilizando variables previamente estandarizadas. La determinación del número óptimo de componentes a retener se basó correlativamente en el porcentaje de varianza explicada acumulada y en la inspección visual del punto de inflexión en el gráfico de sedimentación (*scree plot*).
+
+```{r pregunta_6, echo=TRUE}
+
+# 1. Ejecución del ACP con estandarización
+pca_res <- prcomp(datos[, 4:12], center = TRUE, scale. = TRUE)
+
+# 2. Resumen de varianza explicada
+summary(pca_res)
+
+# 3. Gráfico de Sedimentación (Scree Plot mediante factoextra)
+fviz_eig(pca_res, addlabels = TRUE, ylim = c(0, 50),
+         main = "Scree Plot: Porcentaje de Varianza por Componente",
+         xlab = "Componentes Principales",
+         ylab = "Porcentaje de Varianza Explicada",
+         barfill = "steelblue", barcolor = "steelblue") +
+  geom_hline(yintercept = 11.1, linetype = "dashed", color = "red") # Línea de Kaiser (100% / 9 vars = 11.1%)
+
+# 4. Relación con variables macro (RAZONA e INTELI)
+cor_cp1_inteli <- cor(pca_res$x[, 1], datos$INTELI)
+cor_cp1_razona <- cor(pca_res$x[, 1], datos$RAZONA)
+
+print(paste("Correlación CP1 - INTELI:", round(cor_cp1_inteli, 4)))
+print(paste("Correlación CP1 - RAZONA:", round(cor_cp1_razona, 4)))
+
+```
+
+### Interpretación de Resultados:
+
+El criterio de Kaiser ($\lambda > 1$) y la inspección del gráfico de sedimentación determinaron la retención de dos componentes principales, los que explican de forma conjunta el $59.1\%$ de la varianza total de la batería ($\text{PC1} = 47.1\%$; $\text{PC2} = 12.0\%$). 
+
+Como era de esperarse, debido a que `RAZONA` e `INTELI` son combinaciones lineales de los subtests, el PC1 absorbe casi la totalidad de dicha varianza agregada ($r = -0.98$ y $r = -0.92$), actuando como una representación analítica directa del factor general de inteligencia de la batería.
+
+
+
+---
+
+## Pregunta 7: Segmentación Empírica de Estudiantes (K-Means Clustering con Visualización)
+
+Para identificar perfiles de rendimiento homogéneos, se ejecutó un **Análisis de Conglomerados** mediante el algoritmo **K-means** sobre las nueve aptitudes cognitivas estandarizadas. Por su parte, la elección del número óptimo de particiones ($k$) se determinó mediante el método del codo a partir de la suma de cuadrados interna (WGSS).
+
+```{r pregunta_7, echo=TRUE}
+
+# 1. Estandarización de variables
+datos_std <- scale(datos[, 4:12]) # Subtests X1 a X9
+
+# 2. Determinación de k óptimo
+set.seed(123)
+wss <- sapply(1:6, function(k){
+  kmeans(datos_std, centers = k, nstart = 25)$tot.withinss
+})
+
+plot(1:6, wss, type="b", pch = 19, frame = FALSE, 
+     xlab="Número de Grupos (k)",
+     ylab="Suma de Cuadrados Interna (WGSS)",
+     main = "Método del Codo para Selección de k")
+
+# 3. Ejecución de K-means (k=3 basado en el diagnóstico visual)
+# Se usa nstart = 25 para asegurar estabilidad del algoritmo
+k_optimo <- 3
+res_kmeans <- kmeans(datos_std, centers = k_optimo, nstart = 25)
+
+# 4. Visualización de los Conglomerados
+fviz_cluster(res_kmeans, data = datos_std,
+             geom = "point", ellipse.type = "convex",
+             main = "Mapa de Segmentación de Estudiantes",
+             xlab = "Componente 1", ylab = "Componente 2",
+             legend.title = "Perfil de Rendimiento")
+
+# 5. Caracterización de Perfiles (Medias por grupo)
+centroides <- aggregate(datos[, 4:12], by=list(Perfil=res_kmeans$cluster), mean)
+print(centroides)
+
+```
+
+### Interpretación de Resultados:
+
+El método del codo basado en la suma de cuadrados interna (WGSS) justificó la retención de una solución de tres conglomerados ($k = 3$), observándose una clara estabilización en la reducción de la varianza residual a partir de dicho punto. 
+
+La inspección de los centroides reveló una estratificación directa por niveles de rendimiento cognitivo generalizado, descartando la presencia de perfiles cruzados o específicos. El Perfil 2 agrupa a los estudiantes con los promedios más altos de la muestra en todas las subescalas (ej. $X_1 = 18.94$; $X_2 = 16.37$), consolidándose como el clúster de alto rendimiento. El Perfil 1 representa un desempeño intermedio o normativo (ej. $X_1 = 11.55$; $X_2 = 11.93$), mientras que el Perfil 3 concentra a los alumnos con los puntajes más bajos de la muestra (ej. $X_1 = 7.58$; $X_2 = 8.08$). Esta distribución es consistente con el mapa de segmentación, donde los tres grupos se separan de forma exclusiva a lo largo del eje del Componente 1 debido a su estrecha colinealidad con el Factor G.
+
+
+---
+
+## Pregunta 8: Modelamiento de Niveles de Inteligencia (Regresión Logística Ordinal)
+
+Para evaluar el efecto de la edad y el sexo sobre la aptitud, la variable `INTELI` se categorizó en tres niveles ordinales: Bajo ($\le 51$), Medio ($52-80$) y Alto ($> 80$). Mediante modelos de enlaces acumulativos (CLM), se contrastó una estructura completa con ambos predictores frente a un modelo restringido que excluye el factor etario. Finalmente, la validez metodológica de las estimaciones se constató mediante la evaluación del supuesto de razones proporcionales (*proportional odds*).
+
+```{r pregunta_8, echo=TRUE}
+
+# 1. Creación de la variable ordinal
+datos$Nivel_INTELI <- cut(datos$INTELI, 
+                          breaks = c(-Inf, 51, 80, Inf), 
+                          labels = c("Bajo", "Medio", "Alto"),
+                          ordered_result = TRUE)
+
+# 2. Ajuste de Modelos Competitivos
+modelo_completo <- clm(Nivel_INTELI ~ EDAD + as.factor(SEXO), data = datos)
+modelo_reducido <- clm(Nivel_INTELI ~ as.factor(SEXO), data = datos)
+
+# 3. Comparación de Modelos (Test de Razón de Verosimilitud)
+# Evalúa si la EDAD es un predictor necesario
+anova(modelo_reducido, modelo_completo)
+
+# 4. Verificación del supuesto de Pendientes Paralelas
+# p > 0.05 indica que el supuesto se cumple (las líneas son paralelas)
+nominal_test(modelo_completo)
+
+# 5. Resumen del modelo seleccionado (Modelo Reducido por parsimonia)
+summary(modelo_reducido)
+
+```
+
+### Interpretación de Resultados:
+
+El test de razón de verosimilitud determinó que la inclusión de la edad no incrementa significativamente la capacidad explicativa del modelo ($\chi^2_{(1)} = 2.47$; $p = 0.116$), justificando la selección de la estructura restringida por criterios de parsimonia. Asimismo, la prueba de efectos nominales respaldó el cumplimiento del supuesto de razones proporcionales ($\chi^2_{(1)} = 0.14$; $p = 0.711$), validando el uso del modelo de enlaces acumulativos.
+
+A nivel de predictores, el sexo demostró un impacto estadísticamente significativo sobre la categorización de la aptitud ($\beta = -1.12$; $z = -6.07$; $p < 0.001$). El coeficiente negativo indica que las estudiantes (SEXO 2) poseen menores probabilidades acumuladas de ubicarse en los niveles superiores de rendimiento (`Medio` y `Alto`) en comparación con sus pares masculinos. Este hallazgo es consistente con las brechas detectadas en las secciones previas del informe, sugiriendo la presencia de diferencias estructurales en el comportamiento del instrumento para esta muestra.
+
+
+---
+
+## Pregunta 9: Clasificación y Separabilidad (Análisis Discriminante Lineal vs Cuadrático)
+
+Para evaluar la separación multivariada y la capacidad de clasificación de los niveles de aptitud (Bajo, Medio y Alto), se realizó un **Análisis Discriminante** utilizando como predictores las variables $X_7, X_8$ y $X_9$. Esta selección metodológica garantiza la independencia del análisis respecto a los subtests que componen el índice `INTELI`. El supuesto de homogeneidad de las matrices de covarianza se contrastó mediante la prueba M de Box, determinando la selección estadística entre un modelo lineal (LDA) o cuadrático (QDA).
+
+```{r pregunta_9, echo=TRUE}
+
+# 1. Definición de predictores y variable objetivo
+predictores <- datos[, 10:12] # X7, X8, X9
+objetivo <- datos$Nivel_INTELI
+
+# 2. Verificación de Homocedasticidad Multivariada
+box_res <- boxM(predictores, objetivo)
+print(box_res) # Si p < 0.05, sugiere QDA
+
+# 3. Entrenamiento de los modelos (LDA y QDA)
+# Se usa validación cruzada (CV = TRUE) para una estimación realista
+res_lda <- lda(predictores, objetivo, CV = TRUE)
+res_qda <- qda(predictores, objetivo, CV = TRUE)
+
+# 4. Evaluación de Desempeño: Matrices de Confusión y Tasa de Error
+conf_lda <- table(Real = objetivo, Predicho = res_lda$class)
+conf_qda <- table(Real = objetivo, Predicho = res_qda$class)
+
+acc_lda <- sum(diag(conf_lda)) / sum(conf_lda)
+acc_qda <- sum(diag(conf_qda)) / sum(conf_qda)
+
+# Cálculo explícito de la Tasa de Error de Clasificación
+error_lda <- 1 - acc_lda
+error_qda <- 1 - acc_qda
+
+print(paste("Tasa de Error - LDA:", round(error_lda, 4)))
+print(paste("Tasa de Error - QDA:", round(error_qda, 4)))
+
+# 5. Visualización del LDA (Funciones Discriminantes)
+modelo_plot <- lda(predictores, objetivo)
+puntuaciones <- predict(modelo_plot)$x
+plot(puntuaciones[,1], puntuaciones[,2], 
+     col = c("red", "blue", "darkgreen")[objetivo], 
+     pch = 16,
+     main = "Análisis Discriminante Lineal (LDA) - Visualización de Niveles",
+     xlab = "Primera Función Discriminante (LD1)",
+     ylab = "Segunda Función Discriminante (LD2)")
+legend("topright", legend = levels(objetivo), 
+       col = c("red", "blue", "darkgreen"), pch = 16, title = "Nivel")
+
+```
+
+### Interpretación de Resultados:
+
+La prueba M de Box rechazó la hipótesis nula de homogeneidad en las matrices de covarianza ($\chi^2_{(12)} = 36.10$; $p < 0.001$). Pese a que este diagnóstico sugiere teóricamente el uso de un modelo cuadrático, en la práctica se seleccionó el modelo lineal (LDA) debido a que presentó una menor tasa de error global (40.2% frente al 41.1% del QDA). 
+
+Esta tasa de error del 40.2% equivale a un 59.8% de clasificaciones correctas. Como este rendimiento supera claramente al 33.3% de aciertos que se obtendría por puro azar en tres categorías, se valida la utilidad de los puntos de corte aplicados sobre el test.
+
+Al mirar el gráfico, se nota que las tres categorías se mezclan bastante, especialmente el grupo Medio. Toda la separación ocurre de forma horizontal (LD1), mostrando una transición ordenada desde el nivel Bajo hacia el Alto. Esto demuestra que los subtests de memoria y atención miden el rendimiento como un continuo, más que como grupos fijos y totalmente aislados.
+
+
+
+
+---
+
+
+# 4. Conclusiones
+
+La evaluación psicométrica de la batería BADYG-S mediante técnicas de análisis multivariado permite extraer las siguientes conclusiones fundamentales:
+
+* **Robustez Metodológica y Supuestos:** Pese a las desviaciones iniciales de normalidad univariada, el diagnóstico de bondad de ajuste basado en la distancia de Mahalanobis validó el uso de aproximaciones paramétricas. Asimismo, el ajuste del umbral crítico de Bonferroni ($\alpha = 0.0055$) en las pruebas de seguimiento protegió las inferencias, neutralizando el impacto de la heterocedasticidad detectada en la muestra.
+* **Evidencia de Diferencias por Sexo:** Los modelos MANOVA y de enlaces acumulativos coinciden en señalar que el sexo condiciona el rendimiento estudiantil. Se identificaron brechas tanto en las habilidades base como en los índices macro (`INTELI` y `RAZONA`), donde las alumnas presentan menores probabilidades acumuladas de ubicarse en los niveles superiores de desempeño. Por otro lado, la edad no resultó ser un predictor relevante una vez controlado el efecto del sexo.
+* **Coherencia de la Estructura Latente:** El Análisis Factorial Exploratorio (AFE) con rotación Promax confirmó que las aptitudes cognitivas operan de manera interrelacionada, otorgando respaldo empírico al modelo CHC. Esta cohesión interna fue corroborada mediante Análisis de Correlación Canónica, el cual aisló dimensiones de asociación estadísticamente significativas entre el razonamiento lógico y las aptitudes complementarias, confirmando la homogeneidad de la batería.
+* **Capacidad de Predicción y Reducción:** El modelo de regresión multivariado (MMLR) evidenció que los procesos de memoria y atención ($X_7, X_8, X_9$) actúan como predictores consistentes de la inteligencia general. De la misma forma, el ACP logró reducir de forma parsimoniosa la batería, reteniendo un primer componente (PC1) que opera empíricamente como un reflejo directo del Factor G, absorbiendo la redundancia implícita en la suma de las subescalas.
+* **Segmentación y Continuo de Rendimiento:** El análisis de conglomerados demostró que los estudiantes se organizan estructuralmente por estratos de rendimiento generalizado (alto, medio y bajo), descartando la presencia de perfiles de habilidades cruzadas. Finalmente, el Análisis Discriminante validó de forma externa estos puntos de corte alcanzando un $59.8\%$ de clasificaciones correctas (superando holgadamente el $33.3\%$ del azar); sin embargo, la distribución espacial de los residuos confirmó que la atención y la memoria evalúan la aptitud a través de un continuo de rendimiento y no como grupos aislados.
+
+En resumen, la batería BADYG-S presenta propiedades psicométricas sólidas y una capacidad de clasificación empíricamente válida, sin embargo, las brechas por sexo evidencian la **necesidad de profundizar en la imparcialidad del test**.
+
+
+---
+
+# 5. Sugerencias y Perspectivas Futuras
+
+A partir de los hallazgos y las implicancias metodológicas del estudio, se proponen los siguientes lineamientos a estudiar para el trabajo pedagógico y para futuras investigaciones:
+
+* **Focalización de apoyos pedagógicos:** Se sugiere utilizar los grupos generados por el algoritmo K-means para implementar planes de acompañamiento diferenciados por nivel de rendimiento. Como la agrupación reflejó una separación por desempeño general (alto, medio y bajo) y no por perfiles de habilidades específicas, las intervenciones en el aula deberían centrarse prioritariamente en reforzar las competencias base del grupo con menores puntajes.
+* **Evaluación mediante modelos confirmatorios:** Se recomienda avanzar desde el actual enfoque exploratorio hacia un Análisis Factorial Confirmatorio (AFC). Esto permitirá poner a prueba de forma directa si la estructura del modelo CHC logra un buen ajuste en esta muestra bajo supuestos estadísticos más estrictos.
+* **Cálculo de puntajes globales:** Para futuros análisis de la batería, se aconseja no calcular los índices generales (`INTELI`, `RAZONA`) sumando directamente los puntajes de las subescalas. Reemplazar estas sumas simples por puntajes factoriales evitará problemas de colinealidad al ingresar todas las variables simultáneamente en modelos explicativos o de clasificación.
+* **Análisis de sesgo por sexo:** Considerando las brechas detectadas entre hombres y mujeres a lo largo del informe, resulta necesario evaluar la invarianza factorial del test y el Funcionamiento Diferencial de los Ítems (DIF). Esto permitirá descartar que las diferencias observadas estén siendo generadas por sesgos de medición del propio instrumento en lugar de reflejar el rendimiento real de los alumnos.
+
+
+---
+
+# 6. Bibliografía
+
+### Referencias Teóricas y Metodológicas
+
+Altez, I., & Bazán, J. L. (2000). Características psicométricas de la batería de aptitudes diferenciales Badyg-S renovado en estudiantes del bachillerato peruano. *Avances en Psicología*, *8*(1), 127–135.
+
+Bartlett, M. S. (1951). The effect of standardization on a chi-square approximation in factor analysis. *Biometrika*, *38*(3/4), 337–344.
+
+Box, G. E. P. (1949). A general distribution theory for a class of likelihood criteria. *Biometrika*, *36*(3/4), 317–346.
+
+Fisher, R. A. (1936). The use of multiple measurements in taxonomic problems. *Annals of Eugenics*, *7*(2), 179–188.
+
+Härdle, W. K., & Simar, L. (2019). *Applied multivariate statistical analysis* (5th ed.). Springer.
+
+Hotelling, H. (1936). Relations between two sets of variates. *Biometrika*, *28*(3/4), 321–377.
+
+Johnson, R. A., & Wichern, D. W. (2007). *Applied multivariate statistical analysis* (6th ed.). Pearson Prentice Hall.
+
+Kaiser, H. F. (1960). The application of electronic computers to factor analysis. *Educational and Psychological Measurement*, *20*(1), 141–151.
+
+MacQueen, J. (1967). Some methods for classification and analysis of multivariate observations. *Proceedings of the Fifth Berkeley Symposium on Mathematical Statistics and Probability*, *1*, 281–297.
+
+McCullagh, P. (1980). Regression models for ordinal data. *Journal of the Royal Statistical Society: Series B (Methodological)*, *42*(2), 109–142.
+
+Pearson, K. (1901). On lines and planes of closest fit to systems of points in space. *Philosophical Magazine*, *2*(11), 559–572.
+
+Pillai, K. C. S. (1955). Some new test criteria in multivariate analysis. *Annals of Mathematical Statistics*, *26*(1), 117–121.
+
+Rousseeuw, P. J. (1987). Silhouettes: A graphical aid to the interpretation and validation of cluster analysis. *Journal of Computational and Applied Mathematics*, *20*, 53–65.
+
+Spearman, C. (1904). General intelligence, objectively determined and measured. *American Journal of Psychology*, *15*(2), 201–293.
+
+### Software y Paquetes de R
+
+Christensen, R. H. B. (2023). *ordinal: Regression models for ordinal data* (R package version 2023.12-4) [Software]. https://CRAN.R-project.org/package=ordinal
+
+Fox, J., & Weisberg, S. (2019). *An R companion to applied regression* (3rd ed.). Sage.
+
+R Core Team. (2023). *R: A language and environment for statistical computing* [Software]. R Foundation for Statistical Computing. https://www.R-project.org/
+
+Revelle, W. (2024). *psych: Procedures for psychological, psychometric, and personality research* (R package version 2.4.3) [Software]. Northwestern University. https://CRAN.R-project.org/package=psych
+
+Venables, W. N., & Ripley, B. D. (2002). *Modern applied statistics with S* (4th ed.). Springer.
+
+
+
